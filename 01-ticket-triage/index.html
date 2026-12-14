@@ -10,7 +10,7 @@
 <textarea aria-label="客户反馈" maxlength="2000" placeholder="输入客户原话，描述遇到的问题…"></textarea>
 <div class="row"><small id="hint">支持自由输入</small><button id="submit">提交并分析 →</button></div></section>
 <section><h2>02　分流建议 <small id="ref"></small></h2><div id="empty">提交反馈后，在这里查看判断依据</div>
-<div hidden id="result"><small id="source" style="overflow-wrap:anywhere"></small><strong></strong><div id="facts"></div><p id="reason"></p><div class="row"><small id="status"></small><button id="action"></button></div></div></section></article>
+<div hidden id="result"><small id="source" style="overflow-wrap:anywhere"></small><strong></strong><div id="facts"></div><p id="evidence" class="muted"></p><p id="reason"></p><div class="row"><small id="status"></small><button id="action"></button></div></div></section></article>
 <p role="alert" id="error"></p><div id="note" hidden></div>
 <section><h2>工单记录　<small id="count"></small></h2><div id="history"></div></section></main>
 <script>
@@ -35,7 +35,7 @@ function show(t){
  $('#empty').hidden=true
  $('#result').hidden=false
  $('#source').textContent=t.message
- $('#ref').textContent='#'+t.id+' · '+t.mode
+ $('#ref').textContent='#'+t.id+' · '+t.mode+(t.elapsed_ms==null?'':' · '+t.elapsed_ms+' ms')
  $('strong').textContent=t.level+'　'+({P0:'紧急通知',P1:'优先处理',P2:t.facts.scope==='个人'?'个人跟进':'常规跟进'}[t.level]||'')
  $('strong').className=t.level
  $('#facts').replaceChildren(...Object.values(t.facts).map((v,i)=>{
@@ -43,7 +43,9 @@ function show(t){
   tag.textContent=v==='未知'?['范围未知','时间未知','问题未知'][i]:v
   return tag
  }))
- $('#reason').textContent=t.reason
+ $('#evidence').hidden=!t.evidence
+ $('#evidence').textContent='模型依据 · '+(t.evidence||'')
+ $('#reason').textContent=(t.team?'分流规则 · ':'建议追问 · ')+t.reason
  $('#status').textContent=t.assigned?'已派至 '+t.team+' · '+t.assigned:t.team?'待派单':'需要追问'
  const action=$('#action')
  action.hidden=!!t.assigned
@@ -76,7 +78,15 @@ async function load(id){
  else $('#history').textContent='暂无工单'
 }
 $('#submit').onclick=()=>run(async()=>{
- const {id}=await request('/tickets',{id:editing,message:input.value})
+ const started=performance.now()
+ const progress=()=>{$('#hint').textContent='等待分析结果 · '+((performance.now()-started)/1000).toFixed(1)+' s'}
+ progress()
+ const timer=setInterval(progress,100)
+ let id
+ try{
+  const response=await request('/tickets',{id:editing,message:input.value})
+  id=response.id
+ }finally{clearInterval(timer)}
  editing=null;input.value='';$('#submit').textContent='提交并分析 →';await load(id)
 })
 run(()=>load())
