@@ -1,0 +1,83 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>接线台 · 智能客服工单</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f5fa;color:#17213b;font:15px/1.65 system-ui,sans-serif}main,header div{width:min(1060px,93%);margin:auto}header{background:#14203c;color:white}header div,.row{display:flex;align-items:center;justify-content:space-between;gap:10px}header div{height:67px}header b{font-size:20px;letter-spacing:1px}header small{color:#c5d2f9}i{font-style:normal;color:#93b5ff}h1{font-size:30px;margin:30px 0 18px}h2{font-size:18px;margin:0 0 18px}section{border:1px solid #dfe4ef;border-radius:18px;background:white;padding:24px;box-shadow:0 5px 18px #1a306705}article{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-bottom:18px}textarea{width:100%;height:155px;resize:vertical;background:#f8f9fc;border:1px solid #d5ddec;border-radius:11px;font-family:inherit;font-size:18px;line-height:1.65;padding:15px;color:inherit;outline-color:#375bea}button{cursor:pointer;border:0;background:#3459e6;color:white;font:inherit;font-weight:600;padding:11px 18px;border-radius:10px}button:hover{filter:brightness(.94)}button:disabled{opacity:.6}small,.muted{color:#667490;font-size:14px}.row{margin-top:14px}#empty{text-align:center;padding:48px 0;color:#667490}strong{display:block;font-size:29px;color:#2857ca}.P0{color:#ca3142}.P1{color:#ae6104}span{display:inline-block;padding:4px 10px;margin:6px 6px 0 0;background:#eef2fb;border-radius:7px;font-size:14px}p{margin:12px 0;overflow-wrap:anywhere}#history button{display:grid;width:100%;grid-template-columns:65px 1fr 78px 140px;gap:12px;background:white;color:inherit;border-radius:0;border-top:1px solid #e6ebf3;text-align:left;padding:15px 4px;align-items:center;font-weight:400}#history button.active{background:#f3f6ff}em{font-style:normal;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#note{background:#fff0ee;color:#af2739;border-radius:10px;padding:12px}#error{color:#ba2438}main{padding-bottom:40px}
+@media(max-width:760px){article{grid-template-columns:1fr}section{padding:16px}h1{font-size:24px;margin:16px 0}textarea{height:100px}#empty{padding:8px}#history button{grid-template-columns:1fr 65px 100px;gap:4px;font-size:13px}#history small{display:none}header b{font-size:16px}header small{font-size:12px}}
+</style>
+<header><div><b><i>◈</i> 接线台</b><small>FDE LAB　/　01　智能客服工单</small></div></header>
+<main><div class="row"><h1>工单工作台</h1><span id="mode"></span></div>
+<article><section><h2 id="title">01　客户反馈</h2>
+<textarea aria-label="客户反馈" maxlength="2000" placeholder="输入客户原话，描述遇到的问题…"></textarea>
+<div class="row"><small id="hint">支持自由输入</small><button id="submit">提交并分析 →</button></div></section>
+<section><h2>02　分流建议 <small id="ref"></small></h2><div id="empty">提交反馈后，在这里查看判断依据</div>
+<div hidden id="result"><small id="source" style="overflow-wrap:anywhere"></small><strong></strong><div id="facts"></div><p id="reason"></p><div class="row"><small id="status"></small><button id="action"></button></div></div></section></article>
+<p role="alert" id="error"></p><div id="note" hidden></div>
+<section><h2>工单记录　<small id="count"></small></h2><div id="history"></div></section></main>
+<script>
+const $=s=>document.querySelector(s), input=$('textarea')
+let editing=null, busy=false
+async function request(url,data){
+ const response=await fetch(url,data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{})
+ const body=await response.json()
+ if(!response.ok)throw Error(body.error||'操作失败')
+ return body
+}
+async function run(fn){
+ if(busy)return
+ busy=true
+ $('#error').textContent=''
+ $('#submit').disabled=$('#action').disabled=input.disabled=true
+ $('#hint').textContent='处理中…'
+ try{await fn()}catch(e){$('#error').textContent=e.message}
+ finally{busy=false;$('#submit').disabled=$('#action').disabled=input.disabled=false;$('#hint').textContent=editing?'补充原文后重新分析':'支持自由输入'}
+}
+function show(t){
+ $('#empty').hidden=true
+ $('#result').hidden=false
+ $('#source').textContent=t.message
+ $('#ref').textContent='#'+t.id+' · '+t.mode
+ $('strong').textContent=t.level+'　'+({P0:'紧急通知',P1:'优先处理',P2:t.facts.scope==='个人'?'个人跟进':'常规跟进'}[t.level]||'')
+ $('strong').className=t.level
+ $('#facts').replaceChildren(...Object.values(t.facts).map((v,i)=>{
+  const tag=document.createElement('span')
+  tag.textContent=v==='未知'?['范围未知','时间未知','问题未知'][i]:v
+  return tag
+ }))
+ $('#reason').textContent=t.reason
+ $('#status').textContent=t.assigned?'已派至 '+t.team+' · '+t.assigned:t.team?'待派单':'需要追问'
+ const action=$('#action')
+ action.hidden=!!t.assigned
+ action.textContent=t.team?'派给'+t.team:'补充信息'
+ action.onclick=()=>{if(t.team)return run(async()=>{await request('/assign',{id:t.id});await load(t.id)})
+ editing=t.id;input.value=t.message+'，';input.focus();$('#hint').textContent='补充原文后重新分析';$('#submit').textContent='更新 #'+editing+' →'}
+ document.querySelectorAll('#history button').forEach(b=>b.classList.toggle('active',b.dataset.id==t.id))
+}
+async function load(id){
+ const {mode,tickets}=await request('/tickets')
+ $('#mode').textContent=mode
+ $('#count').textContent=tickets.length+' 条 · '+tickets.filter(t=>t.team&&!t.assigned).length+' 待派单'
+ const alerts=tickets.filter(t=>t.assigned&&t.level==='P0')
+ $('#note').hidden=!alerts.length
+ $('#note').textContent='站内紧急通知 · 值班程序员　'+alerts.map(t=>'#'+t.id+' '+t.message).join('　')
+ $('#history').replaceChildren(...tickets.map(t=>{
+ const b=document.createElement('button')
+ b.dataset.id=t.id
+ b.innerHTML='<small></small><em></em><b></b><div></div>'
+ b.children[0].textContent='#'+t.id
+ b.children[1].textContent=t.message
+ b.children[1].title=t.message
+ b.children[2].textContent=t.level
+ b.children[2].className=t.level
+ b.children[3].textContent=t.assigned?'已派 · '+t.team:t.team?'待派单':'待追问'
+ b.onclick=()=>{if(busy)return;if(editing)input.value='';editing=null;$('#submit').textContent='提交并分析 →';$('#hint').textContent='支持自由输入';show(t);window.scrollTo(0,0)}
+ return b
+ }))
+ if(tickets.length)show(tickets.find(t=>t.id===id)||tickets[0])
+ else $('#history').textContent='暂无工单'
+}
+$('#submit').onclick=()=>run(async()=>{
+ const {id}=await request('/tickets',{id:editing,message:input.value})
+ editing=null;input.value='';$('#submit').textContent='提交并分析 →';await load(id)
+})
+run(()=>load())
+</script></html>
